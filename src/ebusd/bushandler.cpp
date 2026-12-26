@@ -348,28 +348,45 @@ result_t BusHandler::readFromBus(Message* message, const string& inputStr, symbo
   return ret;
 }
 
+void BusHandler::pushPoll(Message* message) {
+  auto request = new PollRequest(message);
+  result_t ret = request->prepare(m_protocol->getOwnMasterAddress());
+  if (ret != RESULT_OK) {
+    logError(lf_bus, "prepare poll message: %s", getResultCode(ret));
+    delete request;
+    return;
+  }
+  ret = m_protocol->addRequest(request, false);
+  if (ret != RESULT_OK) {
+    logError(lf_bus, "push poll message: %s", getResultCode(ret));
+    delete request;
+  }
+}
+
 void BusHandler::notifyProtocolStatus(ProtocolState state, result_t result) {
-  if (state == ps_empty && m_pollInterval > 0) {  // check for poll/scan
-    time_t now;
-    time(&now);
-    if (m_lastPoll == 0 || difftime(now, m_lastPoll) > m_pollInterval) {
-      Message* message = m_messages->getNextPoll();
+  if (state != ps_empty) {
+    return;
+  }
+  time_t now;
+  time(&now);
+  if (m_fastPollGroupInterval > 0) {  // check for messages polled en bloc
+    if (m_lastFastPollGroup == 0 || difftime(now, m_lastFastPollGroup) >= m_fastPollGroupInterval) {
+      m_lastFastPollGroup = now;
+    }
+    Message* message = m_messages->getNextFastGroupPoll(m_lastFastPollGroup);
+    if (message != nullptr) {
+      pushPoll(message);  // next one follows as soon as the queue is empty again
+      return;
+    }
+  }
+  if (m_pollInterval > 0) {  // check for poll/scan
+    if (m_lastPoll == 0 || difftime(now, m_lastPoll) >= m_pollInterval) {
+      Message* message = m_messages->getNextPoll(m_fastPollGroupInterval > 0);
       if (message != nullptr) {
         m_lastPoll = now;
         if (difftime(now, message->getLastUpdateTime()) > m_pollInterval) {
           // only poll this message if it was not updated already by other means within the interval
-          auto request = new PollRequest(message);
-          result_t ret = request->prepare(m_protocol->getOwnMasterAddress());
-          if (ret != RESULT_OK) {
-            logError(lf_bus, "prepare poll message: %s", getResultCode(ret));
-            delete request;
-          } else {
-            ret = m_protocol->addRequest(request, false);
-            if (ret != RESULT_OK) {
-              logError(lf_bus, "push poll message: %s", getResultCode(ret));
-              delete request;
-            }
-          }
+          pushPoll(message);
         }
       }
     }

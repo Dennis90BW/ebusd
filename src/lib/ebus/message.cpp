@@ -110,7 +110,8 @@ Message::Message(const string& filename, const string& circuit, const string& le
       m_data(data), m_deleteData(deleteData),
       m_pollPriority(pollPriority),
       m_usedByCondition(false), m_isScanMessage(false), m_condition(condition), m_availableSinceTime(0),
-      m_dataHandlerState(0), m_lastUpdateTime(0), m_lastChangeTime(0), m_pollOrder(0), m_lastPollTime(0) {
+      m_dataHandlerState(0), m_lastUpdateTime(0), m_lastChangeTime(0), m_pollOrder(0), m_lastPollTime(0),
+      m_pollFastGroup(false) {
   if (strcasecmp(circuit.c_str(), "scan") == 0) {
     setScanMessage();
     m_pollPriority = 0;
@@ -130,7 +131,8 @@ Message::Message(const string& circuit, const string& level, const string& name,
       m_data(data), m_deleteData(deleteData),
       m_pollPriority(0),
       m_usedByCondition(false), m_isScanMessage(true), m_condition(nullptr), m_availableSinceTime(0),
-      m_lastUpdateTime(0), m_lastChangeTime(0), m_pollOrder(0), m_lastPollTime(0) {
+      m_lastUpdateTime(0), m_lastChangeTime(0), m_pollOrder(0), m_lastPollTime(0),
+      m_pollFastGroup(false) {
   time(&m_createTime);
 }
 
@@ -262,6 +264,7 @@ result_t Message::create(const string& filename, const DataFieldTemplates* templ
   bool isWrite = false, isPassive = false;
   string defaultName;
   size_t pollPriority = 0;
+  bool pollFastGroup = false;
   if (typeStr.empty()) {
     *errorDescription = "empty type";
     return RESULT_ERR_EOF;
@@ -276,7 +279,8 @@ result_t Message::create(const string& filename, const DataFieldTemplates* templ
     if (type == 'r') {  // active read
       char poll = lower[1];
       if (poll >= '0' && poll <= '9') {  // poll priority (=active read)
-        pollPriority = poll - '0';
+        pollFastGroup = poll == '0';  // fast poll group, or regular polling with priority 1 if disabled
+        pollPriority = pollFastGroup ? 1 : poll - '0';
         defaultName.erase(1, 1);  // cut off priority digit
       }
     } else if (type == 'w') {  // active write
@@ -492,6 +496,7 @@ result_t Message::create(const string& filename, const DataFieldTemplates* templ
       message = new Message(filename, useCircuit, level, name, isWrite, isPassive, *row, srcAddress, dstAddress, id,
                             data, index == 0, pollPriority, condition);
     }
+    message->m_pollFastGroup = pollFastGroup;
     messages->push_back(message);
     index++;
   }
@@ -532,6 +537,7 @@ Message* Message::derive(symbol_t dstAddress, symbol_t srcAddress, const string&
     srcAddress == SYN ? m_srcAddress : srcAddress, dstAddress,
     m_id, m_data, false,
     m_pollPriority, m_condition);
+  result->m_pollFastGroup = m_pollFastGroup;
   if (m_isScanMessage) {
     result->setScanMessage();
   }
@@ -621,6 +627,7 @@ bool Message::setPollPriority(size_t priority) {
   if (m_pollPriority != usePriority) {
     time(&m_createTime);  // mis-use creation time for this update
   }
+  m_pollFastGroup = false;
   bool ret = m_pollPriority == 0 && usePriority > 0;
   m_pollPriority = usePriority;
   if (ret || m_pollOrder > g_lastPollOrder+(unsigned int)m_pollPriority) {
@@ -902,7 +909,7 @@ void Message::dumpField(const string& fieldName, bool withConditions, OutputForm
     } else {
       *output << "r";
       if (m_pollPriority > 0) {
-        *output << static_cast<unsigned>(m_pollPriority);
+        *output << (m_pollFastGroup ? 0 : static_cast<unsigned>(m_pollPriority));
       }
     }
     return;
@@ -1094,6 +1101,7 @@ Message* ChainedMessage::derive(symbol_t dstAddress, symbol_t srcAddress, const 
     srcAddress == SYN ? m_srcAddress : srcAddress, dstAddress,
     m_id, m_ids, m_lengths, m_data, false,
     m_pollPriority, m_condition);
+  result->m_pollFastGroup = m_pollFastGroup;
   if (m_isScanMessage) {
     result->setScanMessage();
   }
@@ -2807,6 +2815,11 @@ void MessageMap::addPollMessage(bool toFront, Message* message) {
   if (message != nullptr && message->getPollPriority() > 0) {
     lock();
     message->m_lastPollTime = toFront ? 0 : m_pollMessages.size();
+    if (!toFront) {
+      // distribute messages with same priority evenly instead of polling all of them in a row
+      message->m_pollOrder = g_lastPollOrder + 1
+        + (m_pollOffsets[message->m_pollPriority]++ % (unsigned int)message->m_pollPriority);
+    }
     m_pollMessages.push(message);
     unlock();
   }
@@ -2832,6 +2845,7 @@ void MessageMap::clear() {
   while (!m_pollMessages.empty()) {
     m_pollMessages.pop();
   }
+  m_pollOffsets.clear();
   // free message instances by name
   for (auto it : m_messagesByName) {
     vector<Message*> nameMessages = it.second;
@@ -2894,19 +2908,41 @@ void MessageMap::clear() {
   m_additionalScanMessages = false;
 }
 
-Message* MessageMap::getNextPoll() {
-  if (m_pollMessages.empty()) {
-    return nullptr;
-  }
+Message* MessageMap::getNextPoll(bool skipFastGroup) {
   lock();
-  Message* ret = m_pollMessages.top();
-  m_pollMessages.pop();
-  if (ret->m_pollOrder > g_lastPollOrder) {
-    g_lastPollOrder = ret->m_pollOrder;
+  vector<Message*> skipped;
+  Message* ret = nullptr;
+  while (!m_pollMessages.empty()) {
+    Message* message = m_pollMessages.top();
+    m_pollMessages.pop();
+    if (skipFastGroup && message->m_pollFastGroup) {
+      skipped.push_back(message);
+      continue;
+    }
+    ret = message;
+    break;
   }
-  ret->m_pollOrder += (unsigned int)ret->m_pollPriority;
-  time(&(ret->m_lastPollTime));
-  m_pollMessages.push(ret);  // re-insert at new position
+  if (ret != nullptr) {
+    if (ret->m_pollOrder > g_lastPollOrder) {
+      g_lastPollOrder = ret->m_pollOrder;
+    }
+    ret->m_pollOrder += (unsigned int)ret->m_pollPriority;
+    time(&(ret->m_lastPollTime));
+    m_pollMessages.push(ret);  // re-insert at new position
+  }
+  for (auto message : skipped) {
+    m_pollMessages.push(message);
+  }
+  unlock();
+  return ret;
+}
+
+Message* MessageMap::getNextFastGroupPoll(time_t groupStart) {
+  lock();
+  Message* ret = m_pollMessages.findOldestFastGroup(groupStart);
+  if (ret != nullptr) {
+    time(&(ret->m_lastPollTime));
+  }
   unlock();
   return ret;
 }

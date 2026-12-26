@@ -47,6 +47,7 @@ static const options_t s_default_opt = {
   .dumpConfig = OF_NONE,
   .dumpConfigTo = nullptr,
   .pollInterval = 5,
+  .fastPollGroupInterval = 0,
   .injectCommands = false,
   .stopAfterInject = false,
   .injectCount = 0,
@@ -101,7 +102,8 @@ static string s_configPath = CONFIG_PATH;
 #define O_DMPCFG (O_CHKCFG-1)
 #define O_DMPCTO (O_DMPCFG-1)
 #define O_POLINT (O_DMPCTO-1)
-#define O_CAFILE (O_POLINT-1)
+#define O_FPGINT (O_POLINT-1)
+#define O_CAFILE (O_FPGINT-1)
 #define O_CAPATH (O_CAFILE-1)
 #define O_ANSWER (O_CAPATH-1)
 #define O_ACQTIM (O_ANSWER-1)
@@ -168,6 +170,9 @@ static const argDef argDefs[] = {
       "Check and dump config files in FORMAT (\"json\", \"csv\", or \"csvall\" for CSV with all attributes), then stop"},
   {"dumpconfigto",   O_DMPCTO, "FILE",     0, "Dump config files to FILE"},
   {"pollinterval",   O_POLINT, "SEC",      0, "Poll for data every SEC seconds (0=disable) [5]"},
+  {"fastpollgroupinterval", O_FPGINT, "SEC",      0,
+      "Poll the fast poll group (messages of type \"r0\") en bloc every SEC seconds "
+      "(0=disable, i.e. regular polling with priority 1) [0]"},
   {"inject",         'i',      "stop", af_optional|ARG_NO_ENV, "Inject remaining arguments as commands or already seen messages "
       "(e.g. \"FF08070400/0AB5454850303003277201\"), optionally stop afterwards"},
   {nullptr,          O_INJPOS, "INJECT", af_optional|af_multiple, "Commands and/or messages to inject "
@@ -342,6 +347,14 @@ static int parse_opt(int key, char *arg, const argParseOpt *parseOpt, struct opt
       return EINVAL;
     }
     opt->pollInterval = value;
+    break;
+  case O_FPGINT:  // --fastpollgroupinterval=0
+    value = parseInt(arg, 10, 0, 3600, &result);
+    if (result != RESULT_OK) {
+      argParseError(parseOpt, "invalid fastpollgroupinterval");
+      return EINVAL;
+    }
+    opt->fastPollGroupInterval = value;
     break;
   case 'i':  // --inject[=stop]
     opt->injectCommands = true;

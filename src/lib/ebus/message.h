@@ -544,6 +544,12 @@ class Message : public AttributedItem {
   time_t getLastPollTime() const { return m_lastPollTime; }
 
   /**
+   * Return whether the message is polled in the fast poll group.
+   * @return whether the message is polled in the fast poll group.
+   */
+  bool isPollFastGroup() const { return m_pollFastGroup; }
+
+  /**
    * Return whether this @a Message needs to be polled after the other one.
    * @param other the other @a Message to compare with.
    * @return true if this @a Message needs to be polled after the other one.
@@ -688,6 +694,9 @@ class Message : public AttributedItem {
 
   /** the system time when this message was last polled for, 0 for never. */
   time_t m_lastPollTime;
+
+  /** whether the message is polled in the fast poll group (with fallback to regular polling with priority 1). */
+  bool m_pollFastGroup;
 };
 
 
@@ -839,6 +848,21 @@ class MessagePriorityQueue
         break;
       }
     }
+  }
+  /**
+   * Find the fast poll group message with the oldest poll time.
+   * @param before only consider messages polled before this time.
+   * @return the found @a Message, or nullptr.
+   */
+  Message* findOldestFastGroup(time_t before) const {
+    Message* ret = nullptr;
+    for (auto message : c) {
+      if (message->isPollFastGroup() && message->getLastPollTime() < before
+      && (ret == nullptr || message->getLastPollTime() < ret->getLastPollTime())) {
+        ret = message;
+      }
+    }
+    return ret;
   }
 };
 
@@ -1646,10 +1670,19 @@ class MessageMap : public MappedFileReader {
 
   /**
    * Get the next @a Message to poll.
+   * @param skipFastGroup whether to skip messages polled in the fast poll group.
    * @return the next @a Message to poll, or nullptr.
    * Note: the caller may not free the returned instance.
    */
-  Message* getNextPoll();
+  Message* getNextPoll(bool skipFastGroup = false);
+
+  /**
+   * Get the next fast poll group @a Message not yet polled in the current fast poll group run.
+   * @param groupStart the start time of the current fast poll group run.
+   * @return the next @a Message to poll, or nullptr if the run is complete.
+   * Note: the caller may not free the returned instance.
+   */
+  Message* getNextFastGroupPoll(time_t groupStart);
 
   /**
    * Get the number of stored @a Condition instances.
@@ -1726,6 +1759,9 @@ class MessageMap : public MappedFileReader {
 
   /** the known @a Message instances to poll, by priority. */
   MessagePriorityQueue m_pollMessages;
+
+  /** the number of messages added for polling by poll priority (for even distribution). */
+  map<size_t, unsigned int> m_pollOffsets;
 
   /** the @a Condition instances by filename and condition name. */
   map<string, Condition*> m_conditions;

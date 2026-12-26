@@ -1,3 +1,12 @@
+# next (tbd)
+## Bug Fixes
+* fix poll interval being one second longer than configured
+
+## Features
+* add "--fastpollgroupinterval" option for polling all messages of type "r0" en bloc in a fixed interval
+* distribute polled messages with same priority evenly
+
+
 # 26.1 (2026-02-08)
 ## Bug Fixes
 * fix potential memory leak

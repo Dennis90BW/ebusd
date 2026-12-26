@@ -256,11 +256,13 @@ class BusHandler : public ProtocolListener {
    * @param messages the @a MessageMap instance with all known @a Message instances.
    * @param scanHelper the @a ScanHelper instance.
    * @param pollInterval the interval in seconds in which poll messages are cycled, or 0 if disabled.
+   * @param fastPollGroupInterval the interval in seconds for polling the fast poll group en bloc, or 0 if disabled.
    */
   BusHandler(MessageMap* messages, ScanHelper* scanHelper,
-      unsigned int pollInterval)
+      unsigned int pollInterval, unsigned int fastPollGroupInterval = 0)
     : m_protocol(nullptr), m_messages(messages), m_scanHelper(scanHelper),
-      m_pollInterval(pollInterval), m_lastPoll(0), m_runningScans(0),
+      m_pollInterval(pollInterval), m_fastPollGroupInterval(fastPollGroupInterval),
+      m_lastPoll(0), m_lastFastPollGroup(0), m_runningScans(0),
       m_grabMessages(true) {
     memset(m_seenAddresses, 0, sizeof(m_seenAddresses));
   }
@@ -426,6 +428,12 @@ class BusHandler : public ProtocolListener {
   /** the @a ProtocolHandler instance for accessing the bus (loosely coupled but set quickly after construction). */
   ProtocolHandler* m_protocol;
 
+  /**
+   * Prepare and enqueue a poll request without waiting for it.
+   * @param message the @a Message to poll.
+   */
+  void pushPoll(Message* message);
+
   /** the @a MessageMap instance with all known @a Message instances. */
   MessageMap* m_messages;
 
@@ -435,8 +443,14 @@ class BusHandler : public ProtocolListener {
   /** the interval in seconds in which poll messages are cycled, or 0 if disabled. */
   const unsigned int m_pollInterval;
 
+  /** the interval in seconds for polling the fast poll group en bloc, or 0 if disabled. */
+  const unsigned int m_fastPollGroupInterval;
+
   /** the time of the last poll, or 0 for never. */
   time_t m_lastPoll;
+
+  /** the start time of the last fast poll group run, or 0 for never. */
+  time_t m_lastFastPollGroup;
 
   /** the number of scan requests currently running. */
   unsigned int m_runningScans;

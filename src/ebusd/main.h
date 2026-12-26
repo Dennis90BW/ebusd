@@ -63,6 +63,7 @@ typedef struct options {
   OutputFormat dumpConfig;  //!< dump config files, then stop
   const char* dumpConfigTo;  //!< file to dump config to
   unsigned int pollInterval;  //!< poll interval in seconds, 0 to disable [5]
+  unsigned int fastPollGroupInterval;  //!< interval in seconds for the fast poll group, 0 to disable [0]
   bool injectCommands;  //!< inject remaining arguments as commands or already seen messages
   bool stopAfterInject;  //!< only inject arguments once, then stop
   int injectCount;  //!< number of arguments to inject, or 0
