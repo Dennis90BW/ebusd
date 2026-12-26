@@ -26,8 +26,8 @@ jobs:
         run: |
           docker run --rm --entrypoint ebusd "$IMAGE" -V
           docker image inspect "$IMAGE" --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}'
-          docker run -d --name t -e EBUSD_FASTPOLLGROUPINTERVAL=15 -e EBUSD_POLLINTERVAL=2 "$IMAGE" -d /dev/null --nodevicecheck
-          sleep 5; docker logs t 2>&1 | tee log.txt; docker rm -f t
+          docker run -d --name ebusd-test -e EBUSD_FASTPOLLGROUPINTERVAL=15 -e EBUSD_POLLINTERVAL=2 "$IMAGE" -d /dev/null --nodevicecheck
+          sleep 5; docker logs ebusd-test 2>&1 | tee log.txt; docker rm -f ebusd-test
           grep -q started log.txt && ! grep -q 'invalid/unknown argument' log.txt
       - name: push
         run: |
