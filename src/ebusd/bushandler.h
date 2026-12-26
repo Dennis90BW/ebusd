@@ -67,9 +67,10 @@ class PollRequest : public BusRequest {
   /**
    * Constructor.
    * @param message the associated @a Message.
+   * @param retries the number of times a failed poll is repeated.
    */
-  explicit PollRequest(Message* message)
-    : BusRequest(m_master, true), m_message(message), m_index(0) {}
+  explicit PollRequest(Message* message, unsigned int retries = 0)
+    : BusRequest(m_master, true), m_message(message), m_index(0), m_retries(retries) {}
 
   /**
    * Destructor.
@@ -96,6 +97,9 @@ class PollRequest : public BusRequest {
 
   /** the current part index in @a m_message. */
   size_t m_index;
+
+  /** the number of remaining retries for a failed poll. */
+  unsigned int m_retries;
 };
 
 

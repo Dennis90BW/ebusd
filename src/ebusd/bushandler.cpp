@@ -44,6 +44,12 @@ result_t PollRequest::prepare(symbol_t ownMasterAddress) {
 }
 
 bool PollRequest::notify(result_t result, const SlaveSymbolString& slave) {
+  if (result < RESULT_OK && result != RESULT_ERR_NO_SIGNAL && m_retries > 0) {
+    m_retries--;
+    logInfo(lf_bus, "poll %s %s failed: %s, retry", m_message->getCircuit().c_str(), m_message->getName().c_str(),
+        getResultCode(result));
+    return true;
+  }
   if (result == RESULT_OK) {
     result = m_message->storeLastData(m_index, slave);
     if (result >= RESULT_OK && m_index+1 < m_message->getCount()) {
@@ -349,7 +355,7 @@ result_t BusHandler::readFromBus(Message* message, const string& inputStr, symbo
 }
 
 void BusHandler::pushPoll(Message* message) {
-  auto request = new PollRequest(message);
+  auto request = new PollRequest(message, m_protocol->getFailedSendRetries());
   result_t ret = request->prepare(m_protocol->getOwnMasterAddress());
   if (ret != RESULT_OK) {
     logError(lf_bus, "prepare poll message: %s", getResultCode(ret));
