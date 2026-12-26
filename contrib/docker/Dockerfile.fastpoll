@@ -1,0 +1,15 @@
+# john30/ebusd:v26.1 with only the ebusd binary replaced
+FROM debian:trixie AS build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libmosquitto-dev libssl-dev autoconf automake g++ make git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+ARG GIT_REVISION
+ENV GIT_REVISION=$GIT_REVISION
+ADD . /build
+RUN ./autogen.sh && make -j"$(nproc)" -C src \
+    && cd src/lib/ebus/test && make test_message test_data && ./test_message >/dev/null && ./test_data >/dev/null
+
+FROM john30/ebusd:v26.1
+COPY --from=build /build/src/ebusd/ebusd /usr/bin/ebusd
+RUN ! ldd /usr/bin/ebusd | grep "not found" && ebusd -V && ebusd --help | grep -q fastpollgroupinterval

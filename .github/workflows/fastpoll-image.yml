@@ -1,0 +1,35 @@
+name: Fast poll image
+
+on:
+  push:
+    branches: [ docker-image ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/dennis90bw/ebusd:26.1-fastpoll
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: >-
+          docker build -f contrib/docker/Dockerfile.fastpoll
+          --build-arg GIT_REVISION=fastpoll-${GITHUB_SHA::7}
+          --label org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          -t "$IMAGE" .
+      - name: test
+        run: |
+          docker run --rm --entrypoint ebusd "$IMAGE" -V
+          docker image inspect "$IMAGE" --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}'
+          docker run -d --name t -e EBUSD_FASTPOLLGROUPINTERVAL=15 -e EBUSD_POLLINTERVAL=2 "$IMAGE" -d /dev/null --nodevicecheck
+          sleep 5; docker logs t 2>&1 | tee log.txt; docker rm -f t
+          grep -q started log.txt && ! grep -q 'invalid/unknown argument' log.txt
+      - name: push
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE"
