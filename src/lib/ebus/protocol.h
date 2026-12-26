@@ -343,6 +343,11 @@ class ProtocolHandler : public WaitThread, public DeviceListener {
   symbol_t getOwnMasterAddress() const { return m_ownMasterAddress; }
 
   /**
+   * @return the number of times a failed send is repeated.
+   */
+  unsigned int getFailedSendRetries() const { return m_config.failedSendRetries; }
+
+  /**
    * @return the own slave address.
    */
   symbol_t getOwnSlaveAddress() const { return m_ownSlaveAddress; }
